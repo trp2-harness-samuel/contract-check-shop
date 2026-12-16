@@ -201,5 +201,23 @@ open_questions:
   status lookup).
 - Confirmation that ticket IDs are globally unique and safe to use as idempotency
   keys.
-mold_version: 1
+mold_version: 2
 conversation_log: conversations/contract-check-shop-01a27f9c-d0e/check-order-1.jsonl
+policy:
+  versions:
+  - effective_from: '2026-01-05T09:02:30Z'
+    params:
+      refund_notification_channels:
+      - '#approvals'
+    source: change:check-change-1
+changes:
+- order_id: check-change-1
+  effective_from: '2026-01-05T09:02:30Z'
+  change_text: 'From now on, post every refund in #approvals too.'
+  kind: logic
+  rules_changed:
+  - R4
+  - R-APPROVAL
+  what_the_code_must_do: 'The system must post a message about every refund in the
+    #approvals channel, in addition to any existing customer notifications. The message
+    should include the order ID, ticket ID, and refund amount.'
