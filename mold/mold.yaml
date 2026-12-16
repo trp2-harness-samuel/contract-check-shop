@@ -135,5 +135,25 @@ open_questions:
 - What should happen if the requested refund exceeds the remaining refundable amount
   — partial refund, reject, or escalate?
 - Should the app set the ticket status to 'solved' after replying, or leave it as-is?
-mold_version: 1
+mold_version: 2
 conversation_log: conversations/contract-check-shop-01a27dac-863/check-order-1.jsonl
+policy:
+  versions:
+  - effective_from: '2026-01-05T09:02:30Z'
+    params:
+      approvals_channel: '#approvals'
+      post_refund_to_approvals: true
+    source: change:check-change-1
+changes:
+- order_id: check-change-1
+  effective_from: '2026-01-05T09:02:30Z'
+  change_text: 'From now on, post every refund in #approvals too.'
+  kind: logic
+  rules_changed:
+  - R5
+  what_the_code_must_do: 'The app must now send a refund confirmation message to the
+    #approvals channel (Slack/Teams/etc.) for every refund processed, in addition
+    to the existing ticket reply notification (R5). The message should include the
+    refund amount, original payment method, ticket reference, and customer info. This
+    requires a new notification path and likely a new integration/webhook parameter
+    for the approvals channel.'
