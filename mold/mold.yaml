@@ -211,5 +211,20 @@ open_questions:
   card refunds?
 - 'Is there a specific teamchat channel for approval requests and audit logs? (Currently
   defaulted to #refunds-audit)'
-mold_version: 1
+mold_version: 2
 conversation_log: conversations/contract-check-shop-01a27f6c-19b/check-order-1.jsonl
+policy:
+  versions:
+  - effective_from: '2026-01-05T09:03:00Z'
+    params: {}
+    source: change:check-change-1
+changes:
+- order_id: check-change-1
+  effective_from: '2026-01-05T09:03:00Z'
+  change_text: 'From now on, post every refund in #approvals too.'
+  kind: logic
+  rules_changed:
+  - R-APPROVAL
+  what_the_code_must_do: 'The app must post every refund to the #approvals channel
+    in addition to the existing approval flow. This adds a new notification step to
+    the refund process rather than changing the value of an existing parameter.'
