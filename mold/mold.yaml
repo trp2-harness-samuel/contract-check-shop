@@ -213,5 +213,20 @@ open_questions:
   already (remaining = 0)?
 - Should the app handle partial refund requests (e.g., customer asks for $50 on a
   $100 order) differently from full refund requests?
-mold_version: 1
+mold_version: 2
 conversation_log: conversations/contract-check-shop-01a27ff1-522/check-order-1.jsonl
+policy:
+  versions:
+  - effective_from: '2026-01-05T09:02:30Z'
+    params:
+      additional_refund_channels:
+      - '#approvals'
+    source: change:check-change-1
+changes:
+- order_id: check-change-1
+  effective_from: '2026-01-05T09:02:30Z'
+  change_text: 'From now on, post every refund in #approvals too.'
+  kind: logic
+  rules_changed:
+  - R8
+  what_the_code_must_do: null
