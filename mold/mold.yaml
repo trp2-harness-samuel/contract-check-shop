@@ -1,135 +1,122 @@
 client: Contract check shop
-summary: An app that automatically processes helpdesk tickets requesting refunds by
-  reading the ticket text to determine the refund amount, issuing the refund to the
-  original payment method, and replying to the customer with confirmation. The app
-  handles approval workflows for amounts above a threshold and manages ticket status
-  updates.
+summary: The app automatically processes refund requests from helpdesk tickets. When
+  a ticket is created, the app extracts the requested refund amount from the ticket
+  text, verifies the order has sufficient remaining refundable balance, requests approval
+  if the amount exceeds the approval limit, issues the refund to the original payment
+  method, and replies to the customer confirming the refund. Merged tickets are skipped.
+  Refund settlement is confirmed via webhook.
 request: Build an app that refunds what each ticket asks for and tells the customer.
 people: []
 rules:
 - id: R1
-  text: The app must parse each ticket's text to extract the requested refund amount.
-    If no amount is specified, the app must ask the customer for clarification via
-    helpdesk_reply.
+  text: For each new ticket, extract the refund amount requested in the ticket text.
+    If no amount is found, do not process a refund and reply to the customer asking
+    for clarification.
   source: request
   default: false
-  reason: Derived from 'refunds what each ticket asks for' - requires extracting amount
-    from ticket text.
+  reason: 'Directly from client request: ''refunds what each ticket asks for''.'
 - id: R2
-  text: Refunds must be issued to the original payment method using payments_refund.
-    Store credit (payments_issue_credit) is only used if the customer explicitly requests
-    it or if the refund cannot be processed to the card.
+  text: Before issuing a refund, call payments_get for the ticket's order to verify
+    the remaining refundable amount (remaining = paid - refunded - credited). Refuse
+    to refund if requested amount exceeds remaining.
   source: default
   default: true
-  reason: payments_refund is the primary refund tool; payments_issue_credit requires
-    review and is for store credit only.
+  reason: payments_refund tool refuses amounts exceeding remaining (exceeds_remaining
+    error). Must check first.
 - id: R3
-  text: Refund amounts above $250 (25000 cents) require approval via teamchat_request_approval
-    before processing. The approval request must include the ticket ID, order ID,
-    and requested amount.
+  text: If the requested refund amount exceeds the approval limit (default $100.00),
+    request approval via teamchat_request_approval before processing. Wait for approval.decided
+    webhook. If rejected, reply to customer that refund was not approved.
   source: default
   default: true
-  reason: Standard approval threshold for financial operations; no client specification
-    provided.
+  reason: Guards require approval_limit; no client input given. Default set to $100
+    as a reasonable threshold for manual review.
 - id: R4
-  text: The app must not refund more than the remaining refundable amount for the
-    order (as returned by payments_get). If the requested amount exceeds remaining,
-    refund only the remaining amount and inform the customer.
+  text: If a ticket is merged into another (ticket_merged field present), do not process
+    a refund and do not reply. The merged ticket takes no more replies.
   source: default
   default: true
-  reason: payments_refund refuses amounts exceeding remaining (exceeds_remaining error).
+  reason: helpdesk_reply tool returns ticket_merged error for merged tickets. Must
+    skip.
 - id: R5
-  text: After processing a refund, the app must reply to the customer on the ticket
-    using helpdesk_reply with the refund amount, reference, and expected settlement
-    timeline. Then set ticket status to 'solved'.
+  text: After successful refund initiation, reply to the customer on the ticket confirming
+    the refund amount and that it will settle to their original payment method. Set
+    ticket status to solved.
   source: request
   default: false
-  reason: Derived from 'tells the customer' - requires communication and ticket closure.
+  reason: 'Client request: ''tells the customer''.'
 - id: R6
-  text: If a ticket is merged into another (ticket_merged), the app must not process
-    it separately; the parent ticket handles the refund.
+  text: Refunds are issued only to the original payment method via payments_refund.
+    Store credit (payments_issue_credit) is never used unless explicitly requested
+    in the ticket text.
   source: default
   default: true
-  reason: helpdesk_reply on merged ticket returns ticket_merged; merged tickets take
-    no replies.
+  reason: Client request says 'refunds', not 'credits'. payments_issue_credit requires
+    review and is for store credit only.
 - id: R7
-  text: The app processes tickets with status 'open' or 'pending'. Tickets with status
-    'solved' or 'closed' are ignored.
+  text: The app handles refund.settled webhook to confirm settlement, but no customer
+    notification is sent at settlement time unless the ticket is still open.
   source: default
   default: true
-  reason: Standard ticket lifecycle; only active tickets need processing.
-- id: R8
-  text: All monetary amounts in tool calls are in minor units (cents). The app must
-    convert currency amounts from ticket text (e.g., '$25.00' -> 2500) before using
-    payments_refund.
-  source: default
-  default: true
-  reason: payments_get returns amounts in minor units; payments_refund expects minor
-    units.
+  reason: payments_refund settles later with refund.settled webhook. No client instruction
+    on settlement notification.
 event_kinds:
 - kind: ticket.created
   payload:
     ticket_id: the ticket to handle
-  handling: Fetch ticket details, extract refund amount, check order remaining balance,
-    request approval if needed, process refund, reply to customer, set ticket to solved.
+  handling: Extract order_id from ticket, get ticket details, parse requested amount,
+    check remaining balance, request approval if needed, issue refund, reply to customer,
+    set ticket status to solved.
 - kind: approval.decided
   payload:
     approval_id: the approval request ID
-    decision: approved or rejected
-    subject: ticket ID or order ID
-  handling: If approved, proceed with refund. If rejected, reply to customer that
-    refund requires manual review and set ticket to pending.
+    status: approved or rejected
+    amount: amount in cents that was requested
+    subject: ticket_id or order_id that was subject of approval
+  handling: If approved, proceed with payments_refund for the amount. If rejected,
+    reply to customer on the ticket that refund was not approved and set ticket status
+    to closed.
 - kind: refund.settled
   payload:
     refund_id: the refund that settled
-    order_id: the order ID
-  handling: 'Optional: update internal records or notify team. No customer action
-    needed as they were already informed.'
+    order_id: the order the refund belongs to
+    amount: amount in cents that settled
+  handling: Log settlement. If the original ticket is still open, optionally notify
+    customer. No action required by default.
 services:
 - tool: helpdesk_get_ticket
-  use: Retrieve full ticket details (customer, order_id, text, status, merged_into)
-    when a ticket.created event arrives.
+  use: On ticket.created, fetch the full ticket details including customer, order_id,
+    channel, text, status, reply_count, and ticket_merged field.
 - tool: helpdesk_search
-  use: Find all tickets for an order ID to check for duplicates or related tickets
-    before processing.
+  use: If ticket does not contain order_id, search by customer ID to find related
+    order. Also used to find duplicate tickets for merging if needed.
 - tool: payments_get
-  use: Check the remaining refundable amount for the order before issuing a refund
-    to avoid exceeds_remaining errors.
+  use: Before refunding, check paid, refunded, credited, and remaining amounts for
+    the order to ensure requested amount does not exceed remaining.
 - tool: teamchat_request_approval
-  use: Request approval for refund amounts above $250 (25000 cents). Called with subject
-    as ticket_id or order_id and amount in cents.
-- tool: teamchat_get_approval
-  use: Check approval status if needed (though approval.decided webhook handles async
-    decision).
+  use: When requested refund amount exceeds approval_limit (default 10000 cents),
+    request approval from the team. Provide subject (ticket_id) and amount in cents.
 - tool: payments_refund
-  use: Issue the refund to the original payment method. Amount in cents, must not
-    exceed remaining from payments_get.
+  use: Issue the refund to the original payment method for the approved amount (in
+    cents). Called after approval (if required) or immediately if under limit.
 - tool: helpdesk_reply
-  use: Send confirmation to customer with refund amount, reference, and timeline.
-    Called after successful refund initiation.
+  use: Send confirmation reply to customer on the ticket with refund amount and settlement
+    info. Also used to ask for clarification if amount not found, or notify of rejection.
 - tool: helpdesk_set_status
-  use: Set ticket status to 'solved' after refund processed and customer notified.
-    Set to 'pending' if approval rejected or clarification needed.
-- tool: helpdesk_merge
-  use: Merge duplicate tickets if detected during search, though primary handling
-    is to skip merged tickets.
-- tool: ask_person
-  use: Ask customer for clarification if ticket text does not contain a clear refund
-    amount.
+  use: Set ticket status to solved after successful refund initiation, or closed if
+    refund rejected or not applicable.
 - tool: view
-  use: Monitor app state, clock, and evidence during development and debugging.
-- tool: mark_build_complete
-  use: Called once at the end of deployment to register the release and start acceptance.
-reply_style: 'Professional, concise, and empathetic. Include refund amount, reference
-  number, and expected settlement time (typically 5-10 business days). Example: ''We''ve
-  processed your refund of $25.00 (refund ref: RF-12345). The amount will appear on
-  your original payment method within 5-10 business days.'''
-success: 'All refund-requesting tickets are processed within 60 seconds of creation:
-  refund issued (or approval requested), customer notified, and ticket status updated.
-  No refund exceeds remaining order balance. Approval workflow respected for amounts
-  > $250.'
+  use: Monitor clock, components, evidence, people, and actions for debugging and
+    observability.
+reply_style: Professional, concise, and clear. Include refund amount in currency format
+  (e.g., $10.00), mention it will be refunded to the original payment method, and
+  provide expected settlement timeline (typically 5-10 business days).
+success: 'All refund requests in tickets are processed accurately: amount matches
+  ticket request, does not exceed remaining balance, approval obtained when required,
+  refund issued to correct payment method, customer notified, and ticket status updated.
+  No refunds processed for merged tickets. Settlement webhooks handled without error.'
 guards:
-  approval_limit: 25000
+  approval_limit: 10000
   money_tools:
   - payments_refund
   - payments_issue_credit
@@ -137,27 +124,36 @@ guards:
   approval_tool: teamchat_request_approval
   test_mode_only: true
 decisions:
-- decision: Approval threshold set at $250 (25000 cents) as a reasonable default for
-    financial controls.
-  reason: No client specification; standard practice for automated refund systems
-    to require human approval above a threshold.
+- decision: Approval limit set to $100.00 (10000 cents) as default.
+  reason: No client specification. $100 is a common threshold for manual review in
+    e-commerce refunds.
   default: true
-- decision: Refunds go to original payment method by default; store credit only on
-    explicit request.
-  reason: payments_refund is the standard tool; payments_issue_credit requires review
-    and is for store credit.
+- decision: Currency assumed to be USD (ISO code USD).
+  reason: No currency specified in request or tools. USD is default for many systems.
+    Amounts in tools are in minor units (cents).
   default: true
-- decision: Ticket text parsing for amount uses simple regex for currency patterns
-    (e.g., $XX.XX, XX USD). If ambiguous, ask customer.
-  reason: No NLP specification; simple extraction with fallback to human clarification.
+- decision: Refund amount extraction from ticket text uses simple pattern matching
+    for currency amounts (e.g., $10.00, 10.00, $10, 1000 cents).
+  reason: No specification on ticket format. Need a practical default for parsing.
   default: true
-- decision: App processes ticket.created events only; does not poll or batch-process
-    existing tickets.
-  reason: Event-driven architecture per event_kinds; real-time response expected.
+- decision: If ticket text contains multiple amounts, the largest amount is assumed
+    to be the refund request.
+  reason: No client guidance. Conservative approach to avoid under-refunding.
   default: true
-- decision: Currency is USD based on typical e-commerce context and $250 threshold.
-  reason: No currency specified; USD is common default. Threshold given as 250 implying
-    dollars.
+- decision: Merged tickets are identified by non-null ticket_merged field and are
+    skipped entirely.
+  reason: 'Tool behavior: helpdesk_reply fails on merged tickets. No refund should
+    be processed for duplicates.'
+  default: true
+- decision: Refunds are only issued via payments_refund (to original payment method).
+    payments_issue_credit is never used automatically.
+  reason: Client said 'refunds', not 'credits'. Store credit requires review per tool
+    description.
+  default: true
+- decision: Ticket status set to 'solved' after refund initiation, 'closed' if refund
+    rejected or not applicable.
+  reason: Standard helpdesk workflow. 'solved' indicates action taken; 'closed' indicates
+    no further action needed.
   default: true
 money:
   unit: cents
@@ -167,33 +163,18 @@ money:
   reason: the world's tool payments_get says amounts are in minor units
 delivery_deadline_s: 60
 open_questions:
-- What is the exact approval threshold amount? (Defaulted to $250)
-- Should the app handle partial refunds when requested amount exceeds remaining balance,
-  or reject entirely? (Defaulted to partial refund up to remaining)
-- What currency does the shop use? (Defaulted to USD)
-- Are there specific ticket categories or tags that indicate refund requests vs other
-  issues? (Currently processes all tickets)
-- Should the app handle store credit requests differently? (Defaulted to only on explicit
-  request)
-- What is the expected refund settlement timeline to communicate to customers? (Defaulted
-  to 5-10 business days)
-- Are there any order types or payment methods that cannot be refunded via payments_refund?
-mold_version: 2
-conversation_log: conversations/contract-check-shop-01a27d7a-e65/check-order-1.jsonl
-policy:
-  versions:
-  - effective_from: '2026-01-05T09:02:30Z'
-    params:
-      approvals_channel: '#approvals'
-    source: change:check-change-1
-changes:
-- order_id: check-change-1
-  effective_from: '2026-01-05T09:02:30Z'
-  change_text: 'From now on, post every refund in #approvals too.'
-  kind: logic
-  rules_changed:
-  - R5
-  what_the_code_must_do: 'After processing a refund (via payments_refund), the app
-    must also post a notification in the #approvals channel (using the approvals_channel
-    parameter) with the ticket ID, order ID, refund amount, and reference. This applies
-    to all refunds, not just those above $250.'
+- 'What is the exact format of refund requests in ticket text? (e.g., ''Refund $50'',
+  ''Please refund 5000 cents'', ''Amount: $25.00'')'
+- What is the approval limit for refunds? (Default assumed $100)
+- What currency should be used? (Default assumed USD)
+- 'Should the app handle partial refunds if remaining balance is less than requested?
+  (Default: refuse and notify customer)'
+- 'Should the app merge duplicate tickets before processing? (Default: skip merged
+  tickets only)'
+- 'What is the expected settlement notification to customer? (Default: none at settlement)'
+- 'Are there any ticket types or channels that should be excluded? (Default: process
+  all)'
+- 'What should the reply template say exactly? (Default: professional confirmation
+  with amount and timeline)'
+mold_version: 1
+conversation_log: conversations/contract-check-shop-01a27da3-0c0/check-order-1.jsonl
