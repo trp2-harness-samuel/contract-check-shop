@@ -176,5 +176,24 @@ open_questions:
   all)'
 - 'What should the reply template say exactly? (Default: professional confirmation
   with amount and timeline)'
-mold_version: 1
+mold_version: 2
 conversation_log: conversations/contract-check-shop-01a27da3-0c0/check-order-1.jsonl
+policy:
+  versions:
+  - effective_from: '2026-01-05T09:02:30Z'
+    params:
+      approvals_channel: '#approvals'
+    source: change:check-change-1
+changes:
+- order_id: check-change-1
+  effective_from: '2026-01-05T09:02:30Z'
+  change_text: 'From now on, post every refund in #approvals too.'
+  kind: logic
+  rules_changed:
+  - R5
+  what_the_code_must_do: 'After a refund is successfully initiated via payments_refund,
+    the app must post a notification to the #approvals channel (configurable via approvals_channel
+    param) with refund details (ticket ID, order ID, amount, customer). This applies
+    to all refunds regardless of amount. The posting should occur after refund initiation
+    and before replying to the customer (or after). Ensure error handling if posting
+    fails.'
