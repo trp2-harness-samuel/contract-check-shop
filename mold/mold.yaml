@@ -166,5 +166,20 @@ open_questions:
   vs processing all open/pending tickets?
 - Should the app handle change orders or only the initial build?
 - What is the exact webhook endpoint for refund.settled and approval.decided events?
-mold_version: 1
+mold_version: 2
 conversation_log: conversations/contract-check-shop-01a27f96-840/check-order-1.jsonl
+policy:
+  versions:
+  - effective_from: '2026-01-05T09:02:30Z'
+    params: {}
+    source: change:check-change-1
+changes:
+- order_id: check-change-1
+  effective_from: '2026-01-05T09:02:30Z'
+  change_text: 'From now on, post every refund in #approvals too.'
+  kind: logic
+  rules_changed:
+  - R-APPROVAL
+  what_the_code_must_do: 'The system must post a notification to the #approvals channel
+    for every refund processed, in addition to the existing approval request flow.
+    This adds a new posting step to the refund/approval process.'
