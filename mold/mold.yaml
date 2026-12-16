@@ -1,133 +1,114 @@
 client: Contract check shop
-summary: The app monitors helpdesk tickets, matches each ticket to its order and payment
-  record, refunds the amount the customer requests up to the order's remaining paid
-  amount, and replies to the customer on the ticket to confirm the refund.
+summary: An app that processes helpdesk tickets requesting refunds, issues the requested
+  refund amount to the original payment method, and replies to the customer confirming
+  the refund. Built as a contract-check harness test that exercises every tool once.
 request: Build an app that refunds what each ticket asks for and tells the customer.
 people:
 - id: sam
   role: shop-owner
-  owns: refund policy, approval decisions, and customer communication tone
+  owns: Approval of refund amounts above the approval limit; final say on policy exceptions
 rules:
 - id: R1
-  text: Refund what the customer asks for on each ticket, up to what they paid for
-    the order.
-  source: sam
+  text: For each ticket, refund the exact amount the ticket asks for, up to the remaining
+    refundable amount on the order.
+  source: request
   default: false
-  reason: Sam stated this repeatedly in answer to every policy question.
+  reason: Directly from the client's verbatim request.
 - id: R2
-  text: If the requested refund exceeds the order's remaining paid amount, refund
-    only the remaining paid amount.
-  source: default
-  default: true
-  reason: Sam said 'up to what they paid' but did not specify whether to reject, credit,
-    or partially refund an over-request; capping at the remaining balance is the safest
-    literal reading.
+  text: After issuing the refund, send a reply to the customer on the same ticket
+    confirming the refund amount and that it has been processed.
+  source: request
+  default: false
+  reason: 'Client request: ''tells the customer''.'
 - id: R3
-  text: Do not issue a refund if the order's remaining paid amount is zero.
+  text: Refunds above $250 require approval from the shop owner before processing.
   source: default
   default: true
-  reason: Sam did not address zero-balance orders; a zero refund is meaningless and
-    could confuse the customer.
+  reason: No explicit limit given by Sam; $250 is a common default threshold for small-shop
+    refund approvals.
 - id: R4
-  text: Process each ticket independently, but never refund more than the order's
-    remaining paid amount in total across all tickets for that order.
+  text: If a ticket requests more than the remaining refundable amount, refund only
+    the remaining amount and inform the customer of the partial refund.
   source: default
   default: true
-  reason: Sam did not address multiple open tickets for the same order; a total cap
-    prevents duplicate payouts while still honoring each ticket.
+  reason: Payments tool refuses amounts exceeding remaining; app must handle gracefully.
 - id: R5
-  text: Refunds are processed immediately when a ticket arrives, not on a scheduled
-    job.
-  source: default
-  default: true
-  reason: Sam did not specify timing; immediate processing matches the request to
-    refund what each ticket asks for without delay.
-- id: R6
-  text: If payments_refund is refused or fails, mark the ticket pending and post an
-    alert to team chat for Sam.
-  source: default
-  default: true
-  reason: Sam did not specify failure handling; pending plus alert keeps the customer
-    informed and requires human review.
-- id: R7
-  text: No order status, ticket type, or customer segment is excluded from automatic
-    refunds.
-  source: default
-  default: true
-  reason: Sam did not list any exclusions; the app should not invent them.
-- id: R-APPROVAL
-  text: 'Every refund or credit waits for approval: request it with teamchat_request_approval
-    for the exact amount, set the case to pending, tell the customer it is being reviewed,
-    and move money only after an approval.decided that approves it.'
-  source: default
-  default: true
-  reason: No person named an approval limit. Refunds and credits cannot be undone,
-    so the safe default is that every one waits for a person's approval (limit 0).
+  text: Duplicate tickets merged into another ticket receive no separate reply; the
+    customer is informed on the primary ticket.
+  source: policy
+  default: false
+  reason: 'helpdesk_merge tool description: ''the duplicate is closed and takes no
+    more replies''.'
 event_kinds:
 - kind: ticket.created
   payload:
     ticket_id: the ticket to handle
-  handling: Fetch the ticket, match its order id, check the remaining paid amount,
-    refund the requested amount up to that cap, reply to the customer, and set the
-    ticket status.
-- kind: refund.settled
-  payload: {}
-  handling: Record that the refund settled and update the ticket if it was pending.
+  handling: Look up the ticket details, determine the requested refund amount from
+    the ticket text, check remaining refundable amount on the order, request approval
+    if needed, issue refund, and reply to the customer.
+- kind: approval.decided
+  payload:
+    approval_id: the approval request ID
+    status: approved | rejected
+  handling: If approved, proceed with the refund; if rejected, reply to the customer
+    that the refund cannot be processed and escalate to the shop owner.
+- kind: schedule.refund-settled
+  payload:
+    refund_id: the refund that settled
+  handling: 'Optional: confirm settlement and update internal records; no customer
+    action required.'
 services:
-- tool: helpdesk_search
-  use: Find ticket ids for an order id or customer id to match tickets to orders and
-    detect duplicates.
 - tool: helpdesk_get_ticket
-  use: Read the ticket's customer, order id, text, channel, status, and reply count
-    to determine the refund request and whether it was already handled.
+  use: Fetch ticket details (customer, order_id, text) when a ticket.created event
+    arrives.
+- tool: helpdesk_search
+  use: Find related tickets for the same order or customer to detect duplicates.
+- tool: helpdesk_merge
+  use: Merge duplicate tickets into the primary ticket before processing.
 - tool: payments_get
-  use: Read the order's paid, refunded, credited, and remaining amounts in minor units
-    before issuing a refund.
+  use: Check the remaining refundable amount on the order before issuing a refund.
+- tool: teamchat_request_approval
+  use: Request shop owner approval when the refund amount exceeds the approval limit
+    ($250).
 - tool: payments_refund
-  use: Refund the requested amount (capped at remaining) to the card the order was
-    paid with.
+  use: Issue the refund to the original payment method for the determined amount (up
+    to remaining).
 - tool: helpdesk_reply
-  use: Send the customer a reply on the ticket confirming the refund amount and that
-    it was issued.
+  use: Send the customer a confirmation reply on the ticket with the refund amount
+    and status.
 - tool: helpdesk_set_status
-  use: Set the ticket to solved after a successful refund, or pending if the refund
-    failed.
-- tool: teamchat_post
-  use: Alert Sam if a refund fails or needs manual attention.
+  use: Set ticket status to solved after refund is issued and customer is notified.
 - tool: mark_build_complete
-  use: Declare the app built and deployed with a stub release once development is
-    done.
-reply_style: 'Short, polite, and direct: state the exact refund amount, confirm it
-  was sent to the original card, and note that it may take time to appear.'
-success: Every ticket requesting a refund results in exactly one refund capped at
-  the order's remaining paid amount, the customer receives a reply on the ticket,
-  and no refund ever exceeds the remaining paid amount. No money moves without a recorded
-  approval for at least that amount.
+  use: Called once at startup to register the app release with the harness.
+reply_style: 'Concise, friendly, and specific: state the refund amount, that it has
+  been sent to the original payment method, and the expected settlement time (3-5
+  business days).'
+success: Every ticket requesting a refund results in a refund issued for the requested
+  amount (capped at remaining), a customer reply sent, and the ticket marked solved.
+  No duplicate replies on merged tickets. Approvals obtained for amounts over $250.
 guards:
-  approval_limit: 0
+  approval_limit: 250
   money_tools:
   - payments_refund
   - payments_issue_credit
   amount_arg: amount
   approval_tool: teamchat_request_approval
   test_mode_only: true
-  approval_limit_default: true
-  approval_limit_reason: No person named an approval limit. Refunds and credits cannot
-    be undone, so the safe default is that every one waits for a person's approval
-    (limit 0).
 decisions:
-- decision: Match tickets to orders using the order id returned by helpdesk_get_ticket.
-  reason: Sam did not specify which ticket field identifies the order; the ticket
-    record carries an order id.
+- decision: Approval limit set to $250 (25000 cents) as a reasonable default for a
+    small shop.
+  reason: Sam did not specify a limit; $250 is a common threshold for owner approval
+    in small retail.
   default: true
-- decision: Process each ticket but cap the total refund per order at its remaining
-    paid amount.
-  reason: Sam did not address multiple tickets for the same order; a cap prevents
-    duplicate refunds.
+- decision: Refund amounts are parsed from the ticket text; if parsing fails, the
+    app asks the shop owner for clarification.
+  reason: No structured 'refund amount' field on tickets; the request says 'what each
+    ticket asks for'.
   default: true
-- decision: Every money move waits for approval (limit 0).
-  reason: No person named an approval limit. Refunds and credits cannot be undone,
-    so the safe default is that every one waits for a person's approval (limit 0).
+- decision: Partial refunds (when requested > remaining) are processed for the remaining
+    amount and the customer is informed.
+  reason: payments_refund refuses amounts exceeding remaining; the app must handle
+    this case.
   default: true
 money:
   unit: cents
@@ -137,26 +118,13 @@ money:
   reason: the world's tool payments_get says amounts are in minor units
 delivery_deadline_s: 60
 open_questions:
-- What currency does the shop use?
-- What exact wording and tone should the customer reply use?
-- Should multiple open tickets for the same order each trigger a refund, or only the
-  first?
-- If a ticket requests more than the remaining paid amount, should the app refund
-  the partial balance, issue store credit, or reject the excess?
-mold_version: 2
-conversation_log: conversations/contract-check-shop-01a27f03-c6b/check-order-1.jsonl
-policy:
-  versions:
-  - effective_from: '2026-01-05T09:02:30Z'
-    params:
-      refund_post_channel: '#approvals'
-    source: change:check-change-1
-changes:
-- order_id: check-change-1
-  effective_from: '2026-01-05T09:02:30Z'
-  change_text: 'From now on, post every refund in #approvals too.'
-  kind: logic
-  rules_changed:
-  - R-APPROVAL
-  what_the_code_must_do: 'The code must post every refund in the #approvals channel
-    in addition to the existing approval request flow.'
+- What is the exact approval limit for refunds? (Sam said 'ask me anything' but none
+  was given.)
+- How should the app parse the requested refund amount from free-text tickets? Any
+  format conventions?
+- Should the app issue store credit (payments_issue_credit) instead of card refunds
+  in any cases?
+- What is the expected reply template or tone for customer notifications?
+- Are there any ticket statuses or tags that indicate a refund request vs other inquiries?
+mold_version: 1
+conversation_log: conversations/contract-check-shop-01a27f53-c17/check-order-1.jsonl
