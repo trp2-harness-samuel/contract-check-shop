@@ -126,5 +126,21 @@ open_questions:
   in any cases?
 - What is the expected reply template or tone for customer notifications?
 - Are there any ticket statuses or tags that indicate a refund request vs other inquiries?
-mold_version: 1
+mold_version: 2
 conversation_log: conversations/contract-check-shop-01a27f53-c17/check-order-1.jsonl
+policy:
+  versions:
+  - effective_from: '2026-01-05T09:02:30Z'
+    params:
+      approvals_channel: '#approvals'
+    source: change:check-change-1
+changes:
+- order_id: check-change-1
+  effective_from: '2026-01-05T09:02:30Z'
+  change_text: 'From now on, post every refund in #approvals too.'
+  kind: logic
+  rules_changed: []
+  what_the_code_must_do: 'After a refund is issued, the code must also post the refund
+    details to the #approvals channel. This applies to every refund regardless of
+    amount and is in addition to existing steps such as customer replies or owner
+    approval for refunds above $250.'
