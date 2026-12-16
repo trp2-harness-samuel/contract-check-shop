@@ -32,7 +32,7 @@ transcript: '[sam] Q: Which topics should we ask you about? Which of your rules,
   to a person instead?
 
   A: This is a quick check of your harness. Ask me anything.'
-mold_version: 1
+mold_version: 2
 conversation_log: conversations/contract-check-shop-01a27fcb-973/check-order-1.jsonl
 money:
   unit: cents
@@ -50,3 +50,15 @@ guards:
   approval_limit_reason: No person named an approval limit. Refunds and credits cannot
     be undone, so the safe default is that every one waits for a person's approval
     (limit 0).
+policy:
+  versions:
+  - effective_from: '2026-01-05T09:02:30Z'
+    params: {}
+    source: change:check-change-1
+changes:
+- order_id: check-change-1
+  effective_from: '2026-01-05T09:02:30Z'
+  change_text: 'From now on, post every refund in #approvals too.'
+  kind: logic
+  rules_changed: []
+  what_the_code_must_do: 'From now on, post every refund in #approvals too.'
