@@ -148,5 +148,23 @@ open_questions:
 - How to handle tickets that are not refund requests (e.g., questions, complaints)?
 - What ticket statuses should trigger the app (open, pending, etc.)?
 - Are there any orders that are non-refundable (final sale, digital goods)?
-mold_version: 1
+mold_version: 2
 conversation_log: conversations/contract-check-shop-01a27e8b-9c5/check-order-1.jsonl
+policy:
+  versions:
+  - effective_from: '2026-01-05T09:02:30Z'
+    params:
+      approvals_channel: '#approvals'
+    source: change:check-change-1
+changes:
+- order_id: check-change-1
+  effective_from: '2026-01-05T09:02:30Z'
+  change_text: 'From now on, post every refund in #approvals too.'
+  kind: logic
+  rules_changed:
+  - R-APPROVAL
+  what_the_code_must_do: 'In addition to requesting approval via teamchat_request_approval,
+    the app must also post a notification to the #approvals channel (e.g., via a chat
+    posting tool) for every refund request. The notification should include relevant
+    details (order ID, requested amount, ticket ID, etc.). This applies to all refunds,
+    including partial refunds when requested amount exceeds remaining refundable amount.'
