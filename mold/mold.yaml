@@ -131,5 +131,23 @@ open_questions:
 - Should the app set ticket status to 'solved' or 'closed' after refund?
 - What should the reply say if the refund is partial because the request exceeded
   the remaining balance?
-mold_version: 1
+mold_version: 2
 conversation_log: conversations/contract-check-shop-01a27dee-431/check-order-1.jsonl
+policy:
+  versions:
+  - effective_from: '2026-01-05T09:02:30Z'
+    params: {}
+    source: change:check-change-1
+changes:
+- order_id: check-change-1
+  effective_from: '2026-01-05T09:02:30Z'
+  change_text: 'From now on, post every refund in #approvals too.'
+  kind: logic
+  rules_changed:
+  - R6
+  what_the_code_must_do: 'After issuing a refund (full or partial), the app must additionally
+    post a message to the #approvals channel (e.g., Slack, Teams, or similar) with
+    the refund details: ticket ID, customer, amount refunded, remaining balance, and
+    timestamp. This is in addition to the existing customer reply on the ticket (R6).
+    The posting should happen atomically after the refund succeeds, and failures to
+    post should not block the refund but should be logged for retry.'
