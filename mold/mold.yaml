@@ -178,5 +178,22 @@ open_questions:
 - What is the expected refund settlement timeline to communicate to customers? (Defaulted
   to 5-10 business days)
 - Are there any order types or payment methods that cannot be refunded via payments_refund?
-mold_version: 1
+mold_version: 2
 conversation_log: conversations/contract-check-shop-01a27d7a-e65/check-order-1.jsonl
+policy:
+  versions:
+  - effective_from: '2026-01-05T09:02:30Z'
+    params:
+      approvals_channel: '#approvals'
+    source: change:check-change-1
+changes:
+- order_id: check-change-1
+  effective_from: '2026-01-05T09:02:30Z'
+  change_text: 'From now on, post every refund in #approvals too.'
+  kind: logic
+  rules_changed:
+  - R5
+  what_the_code_must_do: 'After processing a refund (via payments_refund), the app
+    must also post a notification in the #approvals channel (using the approvals_channel
+    parameter) with the ticket ID, order ID, refund amount, and reference. This applies
+    to all refunds, not just those above $250.'
