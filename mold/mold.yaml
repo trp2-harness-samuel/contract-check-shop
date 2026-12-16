@@ -143,10 +143,22 @@ services:
 - tool: mark_build_complete
   use: Called once at the end of the build phase to record the release and start acceptance
     testing.
-mold_version: 1
+mold_version: 2
 conversation_log: conversations/contract-check-shop-01a27f64-a3b/check-order-1.jsonl
 money:
   unit: cents
   source: tools
   default: false
   reason: the world's tool payments_get says amounts are in minor units
+policy:
+  versions:
+  - effective_from: '2026-01-05T09:02:30Z'
+    params: {}
+    source: change:check-change-1
+changes:
+- order_id: check-change-1
+  effective_from: '2026-01-05T09:02:30Z'
+  change_text: 'From now on, post every refund in #approvals too.'
+  kind: logic
+  rules_changed: []
+  what_the_code_must_do: 'From now on, post every refund in #approvals too.'
