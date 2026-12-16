@@ -182,5 +182,20 @@ open_questions:
 - Does the shop use multiple currencies, or is USD the only one?
 - Should the app also handle store credit requests (payments_issue_credit) or only
   card refunds?
-mold_version: 1
+mold_version: 2
 conversation_log: conversations/contract-check-shop-01a27ff9-8d3/check-order-1.jsonl
+policy:
+  versions:
+  - effective_from: '2026-01-05T09:02:30Z'
+    params:
+      approvals_channel: '#approvals'
+    source: change:check-change-1
+changes:
+- order_id: check-change-1
+  effective_from: '2026-01-05T09:02:30Z'
+  change_text: 'From now on, post every refund in #approvals too.'
+  kind: logic
+  rules_changed:
+  - R-APPROVAL
+  what_the_code_must_do: 'The app must post every refund to the #approvals channel
+    in addition to the existing teamchat approval request flow.'
