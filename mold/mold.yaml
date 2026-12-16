@@ -145,5 +145,19 @@ open_questions:
   tickets)?
 - Should the app also handle tickets that request store credit instead of a card refund?
 - What should the reply say if the ticket text contains no parsable amount?
-mold_version: 1
+mold_version: 2
 conversation_log: conversations/contract-check-shop-01a27dda-9ae/check-order-1.jsonl
+policy:
+  versions:
+  - effective_from: '2026-01-05T09:03:00Z'
+    params:
+      approvals_channel: '#approvals'
+    source: change:check-change-1
+changes:
+- order_id: check-change-1
+  effective_from: '2026-01-05T09:03:00Z'
+  change_text: 'From now on, post every refund in #approvals too.'
+  kind: logic
+  rules_changed:
+  - R6
+  what_the_code_must_do: null
