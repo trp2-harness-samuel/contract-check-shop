@@ -185,5 +185,21 @@ open_questions:
   order each requesting partial amounts)?
 - What should happen if a ticket requests a refund for an order that has already been
   fully refunded (remaining = 0)?
-mold_version: 1
+mold_version: 2
 conversation_log: conversations/contract-check-shop-01a28a45-cff/check-order-1.jsonl
+policy:
+  versions:
+  - effective_from: '2026-01-05T09:02:30Z'
+    params: {}
+    source: change:check-change-1
+changes:
+- order_id: check-change-1
+  effective_from: '2026-01-05T09:02:30Z'
+  change_text: 'From now on, post every refund in #approvals too.'
+  kind: logic
+  rules_changed:
+  - R-APPROVAL
+  what_the_code_must_do: 'The refund flow must now also post every refund to the #approvals
+    channel (in addition to the existing teamchat_request_approval step). The code
+    must add a posting step to #approvals for each refund, including refund details
+    such as amount and reference ID, before or alongside the approval request.'
