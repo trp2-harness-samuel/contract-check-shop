@@ -148,5 +148,24 @@ open_questions:
 - Should the app process tickets in any particular order (e.g., oldest first) when
   multiple exist?
 - Is there any logging or audit trail requirement beyond the helpdesk reply?
-mold_version: 1
+mold_version: 2
 conversation_log: conversations/contract-check-shop-01a288ca-d4a/check-order-1.jsonl
+policy:
+  versions:
+  - effective_from: '2026-01-05T09:02:30Z'
+    params:
+      refund_post_channels:
+      - helpdesk_reply
+      - '#approvals'
+    source: change:check-change-1
+changes:
+- order_id: check-change-1
+  effective_from: '2026-01-05T09:02:30Z'
+  change_text: 'From now on, post every refund in #approvals too.'
+  kind: logic
+  rules_changed:
+  - R7
+  what_the_code_must_do: 'When a refund is initiated, the code must post a message
+    to the #approvals channel in addition to the existing customer notification via
+    helpdesk_reply. The #approvals post must happen immediately upon refund initiation,
+    not after the refund.settled webhook.'
