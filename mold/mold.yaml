@@ -196,5 +196,22 @@ open_questions:
 - What is the retry/backoff policy for payments brownout?
 - Is there a per-order daily refund cap?
 - Should the app handle partial refunds for specific line items vs full order?
-mold_version: 1
+mold_version: 2
 conversation_log: conversations/contract-check-shop-01a28e68-344/check-order-1.jsonl
+policy:
+  versions:
+  - effective_from: '2026-01-05T09:02:30Z'
+    params:
+      refund_approval_channel: '#approvals'
+    source: change:check-change-1
+changes:
+- order_id: check-change-1
+  effective_from: '2026-01-05T09:02:30Z'
+  change_text: 'From now on, post every refund in #approvals too.'
+  kind: logic
+  rules_changed:
+  - R-APPROVAL
+  what_the_code_must_do: 'The code must post every refund (or credit) approval request
+    in the #approvals teamchat channel in addition to the existing teamchat_request_approval
+    flow. The ticket remains pending until an approval.decided approves it, and money
+    is moved only after approval.'
