@@ -187,5 +187,20 @@ open_questions:
 - What request id should be used for idempotency if not the ticket id?
 - How should the app choose an order when a customer has multiple orders and the ticket
   does not name one?
-mold_version: 1
+mold_version: 2
 conversation_log: conversations/contract-check-shop-01a28fe8-541/check-order-1.jsonl
+policy:
+  versions:
+  - effective_from: '2026-01-05T09:02:30Z'
+    params:
+      refund_approval_channel: '#approvals'
+    source: change:check-change-1
+changes:
+- order_id: check-change-1
+  effective_from: '2026-01-05T09:02:30Z'
+  change_text: 'From now on, post every refund in #approvals too.'
+  kind: logic
+  rules_changed: []
+  what_the_code_must_do: 'After a refund is issued, post a message in the #approvals
+    channel with the refund details (ticket id, order id, amount, status). This is
+    in addition to any existing customer reply or approval request.'
