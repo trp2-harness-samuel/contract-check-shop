@@ -166,5 +166,22 @@ open_questions:
 - What is the exact message template for customer notification?
 - Where should audit logs be stored long-term? (Currently local DB)
 - What is the cron expression for the scheduled poll? (Currently every 5 minutes)
-mold_version: 1
+mold_version: 2
 conversation_log: conversations/contract-check-shop-01a28d76-7f4/check-order-1.jsonl
+policy:
+  versions:
+  - effective_from: '2026-01-05T09:02:30Z'
+    params:
+      approval_channel: '#approvals'
+    source: change:check-change-1
+changes:
+- order_id: check-change-1
+  effective_from: '2026-01-05T09:02:30Z'
+  change_text: 'From now on, post every refund in #approvals too.'
+  kind: logic
+  rules_changed:
+  - R-APPROVAL
+  what_the_code_must_do: 'When processing a refund or credit approval, the code must
+    post the refund details to the #approvals channel in addition to the existing
+    approval request flow. Every refund must be visible in #approvals before money
+    is moved.'
