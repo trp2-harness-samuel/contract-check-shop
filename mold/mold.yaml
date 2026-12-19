@@ -1,79 +1,64 @@
 client: Contract check shop
-summary: 'The app processes refund requests from helpdesk tickets: for each ticket,
-  it reads the order''s remaining refundable amount, issues a refund to the original
-  payment method for the amount the customer asks for (capped at what they paid),
-  and replies to the customer confirming the refund amount. It handles duplicate tickets
-  by merging them, and does not require approvals or enforce eligibility windows beyond
-  the paid amount.'
+summary: 'An app that processes refund requests from helpdesk tickets: for each qualifying
+  ticket, it reads the requested amount, verifies it against the order''s remaining
+  refundable balance, obtains owner approval if required, issues the refund to the
+  original payment method, and notifies the customer via a reply on the same ticket.'
 request: Build an app that refunds what each ticket asks for and tells the customer.
 people:
 - id: sam
   role: shop-owner
-  owns: Refund policy, approval thresholds, customer communication format, edge case
-    handling
+  owns: Approval decisions for refunds; defines which tickets qualify and any business
+    rules not captured in policy
 rules:
 - id: R1
-  text: Refund the amount the customer requests in the ticket, up to the remaining
-    refundable amount of the order (i.e., what they paid minus any prior refunds).
+  text: Refund the amount the customer asks for in the ticket, up to the remaining
+    refundable amount on the order (paid minus already refunded/credited).
   source: sam
   default: false
-  reason: 'Sam repeatedly stated: ''Refund what the customer asks for, up to what
-    they paid.'''
-- id: R2
-  text: Refunds are issued to the original payment method (card) via the payments_refund
-    tool; store credit is not used unless explicitly requested (not mentioned by client).
-  source: sam
-  default: false
-  reason: Sam's answers imply card refunds; payments_refund tool refunds to the card
-    it was paid with.
+  reason: Stated repeatedly by the shop owner as the core rule.
+- id: R3
+  text: Customer notification is sent as a reply on the same helpdesk ticket.
+  source: default
+  default: true
+  reason: No explicit channel was specified; helpdesk_reply is the only customer-facing
+    messaging tool available and matches 'tells the customer' in context of a ticket.
 - id: R4
-  text: No refund eligibility time window (e.g., 30/60/90 days) is enforced; refunds
-    can be requested indefinitely as long as the order has remaining refundable amount.
+  text: Tickets are discovered by polling helpdesk on a schedule (every 5 minutes)
+    for open tickets that contain a refund request.
   source: default
   default: true
-  reason: Sam did not specify any time limit when asked.
-- id: R5
-  text: No fees (restocking, shipping) are deducted from refunds; the full requested
-    amount up to paid is refunded.
-  source: default
-  default: true
-  reason: Sam did not mention any fees when asked.
+  reason: No discovery mechanism was specified; scheduled polling is the only viable
+    pattern given the available tools (no webhook registration tool). A 5-minute interval
+    is a reasonable default for a shop with 'a handful of orders a day'.
 - id: R6
-  text: If a ticket requests more than the remaining refundable amount, refund the
-    remaining amount and inform the customer of the cap.
-  source: sam
-  default: false
-  reason: 'Sam said: ''Refund what the customer asks for, up to what they paid.''
-    and confirmed when asked about over-requests.'
+  text: Only tickets with status 'open' or 'pending' are processed; merged, closed,
+    or solved tickets are ignored.
+  source: default
+  default: true
+  reason: No ticket status filter was specified; processing only actionable tickets
+    avoids duplicate or stale work.
 - id: R7
-  text: Duplicate tickets for the same order are merged via helpdesk_merge; only the
-    primary ticket is processed for refund.
+  text: If the requested amount exceeds the remaining refundable amount, refund only
+    the remaining amount (partial refund) and notify the customer of the difference.
   source: default
   default: true
-  reason: Sam did not specify duplicate handling; merging is standard practice to
-    avoid double refunds.
+  reason: Rule R1 says 'up to what they paid'; the natural interpretation is to cap
+    at remaining balance rather than reject.
 - id: R8
-  text: The customer reply includes the refunded amount (in currency), the refund
-    reference ID from the payments system, and a note that settlement takes 5-10 business
-    days.
+  text: If the refund API returns a transient error (timeout, 5xx), retry up to 3
+    times with exponential backoff (10s, 30s, 60s). After permanent failure, leave
+    the ticket open and post an internal note for manual review.
   source: default
   default: true
-  reason: Sam did not specify message format; this is a reasonable default for card
-    refunds.
-- id: R9
-  text: The app does not wait for the refund.settled webhook before replying to the
-    customer; the initial refund call is sufficient to confirm initiation.
-  source: default
-  default: true
-  reason: Sam did not specify; typical UX confirms initiation immediately.
+  reason: No error handling policy was given; a standard retry-then-escalate pattern
+    is a safe default.
 - id: R10
-  text: If the payments service is temporarily unavailable (brownout), the app retries
-    with exponential backoff up to 3 times, then queues the refund for later processing
-    and notifies the customer of the delay.
+  text: No order types, payment methods, or ticket tags are excluded from automatic
+    refund processing unless explicitly configured later.
   source: default
   default: true
-  reason: Sam did not specify error handling; retry with backoff is standard resilience
-    pattern.
+  reason: Owner said 'refund what the customer asks for' without exclusions; default
+    to inclusive processing.
 - id: R-APPROVAL
   text: 'Every refund or credit waits for approval: request it with teamchat_request_approval
     for the exact amount, set the case to pending, tell the customer it is being reviewed,
@@ -83,81 +68,76 @@ rules:
   reason: No person named an approval limit. Refunds and credits cannot be undone,
     so the safe default is that every one waits for a person's approval (limit 0).
 event_kinds:
-- kind: ticket.created
-  payload:
-    ticket_id: the ticket to handle
-  handling: Fetch ticket details, get order ID, check remaining refundable amount
-    via payments_get, issue refund via payments_refund for requested amount (capped
-    at remaining), merge duplicate tickets if any, reply to customer via helpdesk_reply
-    with confirmation.
-- kind: refund.settled
-  payload:
-    refund_id: the refund that settled
-    order_id: the order
-    amount: amount settled in minor units
-  handling: Log settlement; no further customer communication required per R9.
+- kind: schedule.refund_poll
+  payload: {}
+  handling: Every 5 minutes, search helpdesk for open/pending tickets that appear
+    to be refund requests. For each, fetch ticket details, order payment status, request
+    approval if needed, issue refund, and reply to the ticket.
 - kind: approval.decided
   payload:
-    approval_id: the approval request
+    approval_id: the approval request ID
     status: approved | rejected
-  handling: Not used (no approval threshold per R3), but handler exists for completeness.
+    amount: approved amount in minor units
+    subject: ticket ID or order ID
+  handling: If approved, proceed with refund up to the approved amount. If rejected,
+    reply to the ticket informing the customer the refund was declined.
 services:
-- tool: helpdesk_get_ticket
-  use: When a ticket.created event arrives, fetch the ticket's customer, order_id,
-    text (to parse requested amount), and status.
 - tool: helpdesk_search
-  use: Find other tickets for the same order_id to detect duplicates.
-- tool: helpdesk_merge
-  use: If duplicate tickets exist, merge them into the primary ticket (oldest open
-    ticket).
+  use: On each schedule run, find ticket IDs for open/pending tickets that may be
+    refund requests (e.g., by searching recent tickets; the tool accepts order_id
+    or customer_id, so the app may need to scan all recent tickets or maintain a cursor).
+- tool: helpdesk_get_ticket
+  use: For each candidate ticket, retrieve full details (customer, order_id, text,
+    status) to parse the requested refund amount and confirm eligibility.
 - tool: payments_get
-  use: Get the order's paid, refunded, credited, and remaining amounts (in minor units)
-    to determine the refund cap.
-- tool: payments_refund
-  use: Issue the refund to the original card for the requested amount (capped at remaining).
-    Returns refund_id.
-- tool: helpdesk_reply
-  use: Send the customer a reply confirming the refund amount, refund ID, and settlement
-    timeline.
-- tool: helpdesk_set_status
-  use: Set the ticket status to solved after refund is issued.
+  use: Given the order_id from the ticket, fetch paid, refunded, credited, and remaining
+    amounts (in minor units) to compute the maximum refundable amount.
 - tool: teamchat_request_approval
-  use: Not used (no approval threshold), but available if policy changes.
-reply_style: 'Concise, friendly, and specific: state the refunded amount in currency
-  (e.g., $12.34), the refund reference ID, and that the funds will appear on the original
-  payment method in 5-10 business days.'
-success: Every ticket requesting a refund results in a refund issued for the requested
-  amount (capped at remaining paid), the customer receives a confirmation reply, duplicate
-  tickets are merged, and no refund exceeds the order's remaining refundable amount.
-  No money moves without a recorded approval for at least that amount.
+  use: When a refund is needed (amount > 0), request approval from the shop owner
+    for the requested amount (capped at remaining). The approval decision arrives
+    via approval.decided webhook.
+- tool: payments_refund
+  use: After approval, refund the approved amount (in minor units) to the original
+    payment method. The tool refuses amounts exceeding remaining; the app must handle
+    exceeds_remaining error.
+- tool: helpdesk_reply
+  use: After refund succeeds (or is declined), send a reply on the same ticket to
+    notify the customer of the outcome, amount, and expected settlement time.
+- tool: helpdesk_set_status
+  use: Optionally set ticket status to 'solved' after successful refund and notification,
+    or leave 'open' if manual follow-up is needed.
+reply_style: 'Concise, professional, and specific: include the refund amount (in major
+  units with currency), the order reference, and the expected settlement timeframe
+  (e.g., ''3-5 business days'').'
+success: No ticket is left unprocessed for more than one poll cycle without a recorded
+  outcome. No money moves without a recorded approval for at least that amount.
 guards:
-  approval_limit: 0
   money_tools:
   - payments_refund
   amount_arg: amount
   approval_tool: teamchat_request_approval
   test_mode_only: true
+  approval_limit: 0
   approval_limit_default: true
   approval_limit_reason: No person named an approval limit. Refunds and credits cannot
     be undone, so the safe default is that every one waits for a person's approval
     (limit 0).
 decisions:
-- decision: Refunds go to original card only; store credit is not offered.
-  reason: Client did not mention store credit; payments_refund tool only supports
-    card refunds.
+- decision: Poll helpdesk every 5 minutes for open/pending tickets.
+  reason: No schedule was specified; 5 minutes balances responsiveness with API load
+    for a low-volume shop.
   default: true
-- decision: Customer reply includes refund ID and 5-10 business day settlement note.
-  reason: Client did not specify message format; this is standard for card refunds.
+- decision: Notify customer via helpdesk reply on the same ticket.
+  reason: Only customer-facing messaging tool available; matches the ticket-centric
+    workflow.
   default: true
-- decision: Duplicate tickets are merged into the oldest open ticket.
-  reason: Client did not specify; merging prevents double refunds and is standard
-    helpdesk practice.
+- decision: Cap refund at remaining refundable amount; partial refund if request exceeds
+    remaining.
+  reason: Rule R1 says 'up to what they paid'; capping is the natural enforcement.
   default: true
-- decision: App does not wait for refund.settled webhook before replying.
-  reason: Client did not specify; immediate confirmation is better UX.
-  default: true
-- decision: Retry with exponential backoff (max 3 attempts) on payments service brownout.
-  reason: Client did not specify error handling; this is a standard resilience pattern.
+- decision: Retry transient refund errors 3 times with exponential backoff, then escalate
+    via ticket note.
+  reason: No error policy given; standard retry-then-escalate is a safe default.
   default: true
 - decision: Every money move waits for approval (limit 0).
   reason: No person named an approval limit. Refunds and credits cannot be undone,
@@ -171,35 +151,20 @@ money:
   reason: the world's tool payments_get says amounts are in minor units
 delivery_deadline_s: 60
 open_questions:
-- What is the exact approval threshold amount (if any) and who is the approver?
-- Should the app handle store credit requests (payments_issue_credit) for cases where
-  the original card is expired or the customer prefers credit?
-- What is the exact message template the client wants for the customer reply (beyond
-  amount, refund ID, settlement timeline)?
-- Is there a refund eligibility window (e.g., 30 days from delivery) that should be
-  enforced?
-- Are there any fees (restocking, shipping) that should be deducted from refunds?
-- How should the app parse the requested amount from the ticket text (free text, structured
-  field, specific format)?
-- Should the app handle partial refunds differently (e.g., multiple tickets for same
-  order each requesting partial amounts)?
-- What should happen if a ticket requests a refund for an order that has already been
-  fully refunded (remaining = 0)?
-mold_version: 2
-conversation_log: conversations/contract-check-shop-01a28a45-cff/check-order-1.jsonl
-policy:
-  versions:
-  - effective_from: '2026-01-05T09:02:30Z'
-    params: {}
-    source: change:check-change-1
-changes:
-- order_id: check-change-1
-  effective_from: '2026-01-05T09:02:30Z'
-  change_text: 'From now on, post every refund in #approvals too.'
-  kind: logic
-  rules_changed:
-  - R-APPROVAL
-  what_the_code_must_do: 'The refund flow must now also post every refund to the #approvals
-    channel (in addition to the existing teamchat_request_approval step). The code
-    must add a posting step to #approvals for each refund, including refund details
-    such as amount and reference ID, before or alongside the approval request.'
+- What is the exact approval threshold amount (in minor units) that triggers an approval
+  request? (Currently defaulted to 0 = all refunds)
+- How does the app identify refund-request tickets? Should it search by keyword, tag,
+  custom field, or all open tickets? (Currently defaults to scanning all open/pending
+  tickets)
+- What is the expected settlement timeframe to communicate to customers? (Currently
+  defaulted to '3-5 business days')
+- Should the app handle merged tickets (e.g., follow the merge target)?
+- Are there any order types (gift cards, subscriptions) or payment methods (cash,
+  bank transfer) that should be excluded?
+- What ticket statuses exactly qualify? (Currently open and pending)
+- Should the app mark tickets as 'solved' after successful refund and notification?
+- What is the exact message template for customer notification?
+- Where should audit logs be stored long-term? (Currently local DB)
+- What is the cron expression for the scheduled poll? (Currently every 5 minutes)
+mold_version: 1
+conversation_log: conversations/contract-check-shop-01a28d76-7f4/check-order-1.jsonl
